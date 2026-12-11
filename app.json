@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "expo-hosted-checkout-popup",
+    "name": "Crossmint Hosted Checkout Popup",
     "slug": "expo-hosted-checkout-popup",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -20,6 +20,10 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "expo-web-browser"
+    ],
+    "scheme": "crossmintcheckout"
   }
 }
