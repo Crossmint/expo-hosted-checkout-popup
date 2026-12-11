@@ -97,7 +97,7 @@ The goal is to go back to the app as soon as the payment succeeds, and to skip C
 - Expo Go: `exp://<host>:8081/--/checkout-complete`
 - Dev or production build: `crossmintcheckout://checkout-complete` (`scheme` in `app.json`)
 
-Once hosted checkout supports it, the page goes to `redirectUrl?orderId=…` when the payment completes. `openAuthSessionAsync` then closes the window on both platforms, and no app change is needed.
+The proposal: when the payment completes, the page goes to `redirectUrl?orderId=…`. `openAuthSessionAsync` then closes the window on both platforms. The final parameter name and behavior can change, so check this README when hosted checkout adds it.
 
 ## Known limits
 
