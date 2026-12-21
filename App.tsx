@@ -49,12 +49,7 @@ type ScreenState =
   | { kind: "error"; message: string };
 
 // Crossmint's checkout page for an existing order, the same page a WebView integration loads.
-function buildCheckoutUrl(
-  order: CreatedOrder,
-  apiKey: string,
-  redirectUrl: string,
-  allowedMethods: FiatMethods,
-) {
+function buildCheckoutUrl(order: CreatedOrder, apiKey: string, allowedMethods: FiatMethods) {
   const params = new URLSearchParams({
     orderId: order.orderId,
     clientSecret: order.clientSecret,
@@ -66,8 +61,6 @@ function buildCheckoutUrl(
       receiptEmail: order.receiptEmail,
     }),
     appearance: JSON.stringify(CHECKOUT_APPEARANCE),
-    // Not supported by the checkout yet. See README "Returning to the app".
-    redirectUrl,
   });
   return `${CROSSMINT_BASE_URL}/sdk/2024-03-05/embedded-checkout?${params}`;
 }
@@ -147,8 +140,8 @@ export default function App() {
     }
   }
 
-  // Fallback until the checkout supports redirectUrl: watch the order from the app and close
-  // the window when it is paid. dismissBrowser only works on iOS; on Android the user closes it.
+  // Watch the order from the app and close the window when it is paid.
+  // dismissBrowser only works on iOS; on Android the user closes it.
   function startPolling(orderId: string) {
     stopPolling();
     pollTimer.current = setInterval(async () => {
@@ -174,14 +167,12 @@ export default function App() {
     try {
       setState({ kind: "loading", label: "Creating order…" });
       const order = await createOrder();
-      const redirectUrl = Linking.createURL("checkout-complete");
-      const url = buildCheckoutUrl(order, CLIENT_API_KEY, redirectUrl, allowedMethods);
+      const url = buildCheckoutUrl(order, CLIENT_API_KEY, allowedMethods);
 
       setState({ kind: "loading", label: "Waiting for payment…" });
       startPolling(order.orderId);
-      // Resolves when the page redirects to redirectUrl, when dismissBrowser is called,
-      // or when the user closes the window.
-      await WebBrowser.openAuthSessionAsync(url, redirectUrl);
+      // Resolves when dismissBrowser is called or when the user closes the window.
+      await WebBrowser.openAuthSessionAsync(url, Linking.createURL("checkout-complete"));
       stopPolling();
 
       setState({ kind: "loading", label: "Checking order…" });

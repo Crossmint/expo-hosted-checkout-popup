@@ -130,7 +130,6 @@ https://staging.crossmint.com/sdk/2024-03-05/embedded-checkout?orderId=…&clien
 | `apiKey` | Client API key. |
 | `payment` | JSON. Google Pay only: `{"crypto":{"enabled":false},"fiat":{"enabled":true,"allowedMethods":{"card":false,"applePay":false,"googlePay":true}},"receiptEmail":"…"}`. Card: the same with `"card":true` and `"googlePay":false`. The receipt email input is hidden, so the page takes the email from `receiptEmail`. |
 | `appearance` | JSON. The rules below. |
-| `redirectUrl` | The app's deep link. **Not supported by the checkout yet**, see below. |
 
 The `appearance` rules (`CHECKOUT_APPEARANCE` in `App.tsx`):
 
@@ -141,7 +140,7 @@ The `appearance` rules (`CHECKOUT_APPEARANCE` in `App.tsx`):
 | `FeeSummary: { display: "hidden" }` | Hides the price and fee lines. The app and the Google Pay sheet show the price. |
 | `GlobalMessage: { display: "visible" }` | Shows every payment error on the page. Without it, Google Pay and Apple Pay errors are not shown. |
 
-The app opens the URL with `WebBrowser.openAuthSessionAsync(url, redirectUrl)` from `expo-web-browser`.
+The app opens the URL with `WebBrowser.openAuthSessionAsync` from `expo-web-browser`, which resolves when the window closes.
 
 ### 3. Get the result back in the app
 
@@ -157,18 +156,9 @@ The checkout page sends its events to the page or WebView that embeds it. A brow
 | `payment.status: "failed"` | Card declined |
 | `quote.status: "expired"` or `"all-line-items-unavailable"` | Price expired, create a new order |
 
-## Returning to the app
-
-The goal is to go back to the app as soon as the payment succeeds, and to skip Crossmint's delivery and receipt screens. That needs a `redirectUrl` parameter on the checkout page, which does not exist yet. The app already sends one, made with `Linking.createURL("checkout-complete")`:
-
-- Expo Go: `exp://<host>:8081/--/checkout-complete`
-- Dev or production build: `crossmintcheckout://checkout-complete` (`scheme` in `app.json`)
-
-The proposal: when the payment completes, the page goes to `redirectUrl?orderId=…`. `openAuthSessionAsync` then closes the window on both platforms. The final parameter name and behavior can change, so check this README when the checkout adds it.
-
 ## Known limits
 
-- **Android cannot close the window.** Until `redirectUrl` exists, the user sees Crossmint's delivery screen and closes the tab with ✕.
+- **On Android the user closes the window.** The app cannot close a Chrome Custom Tab, so after paying the user sees the order in progress and closes the tab with ✕.
 - **The page has no side margins.** The checkout page is made to sit inside a WebView or iframe that adds its own padding, so in the browser window the Google Pay button runs edge to edge.
 - **Expo Go on Android** can show its home screen after the tab closes. The app is still running behind it: open it from recent apps. A development build does not have this problem.
 - **Google Play policy:** check the Play payments policy before you ship a browser checkout in an Android app.
