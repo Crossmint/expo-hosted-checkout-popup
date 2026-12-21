@@ -2,7 +2,7 @@ import * as Linking from "expo-linking";
 import { StatusBar } from "expo-status-bar";
 import * as WebBrowser from "expo-web-browser";
 import { useRef, useState } from "react";
-import { ActivityIndicator, Button, Platform, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 const CROSSMINT_ENV = process.env.EXPO_PUBLIC_CROSSMINT_ENV ?? "staging";
 const CROSSMINT_BASE_URL =
@@ -71,6 +71,34 @@ async function getOrderStatus(orderId: string): Promise<OrderStatus> {
     throw new Error(`get order failed: ${r.status} ${await r.text()}`);
   }
   return r.json();
+}
+
+// Crossmint brand colors.
+const colors = {
+  green: "#00C768",
+  greenDark: "#00A846",
+  dark: "#0A1825",
+  greyBackground: "#F9FAFA",
+  greyText: "#6B7280",
+  border: "#E5E7EB",
+  white: "#FFFFFF",
+};
+
+function BuyButton(props: { title: string; onPress: () => void; outline?: boolean }) {
+  return (
+    <Pressable
+      onPress={props.onPress}
+      style={({ pressed }) => [
+        styles.button,
+        props.outline && styles.buttonOutline,
+        pressed && styles.buttonPressed,
+      ]}
+    >
+      <Text style={[styles.buttonText, props.outline && styles.buttonTextOutline]}>
+        {props.title}
+      </Text>
+    </Pressable>
+  );
 }
 
 function isPaid(status: OrderStatus) {
@@ -151,19 +179,25 @@ export default function App() {
 
   return (
     <View style={styles.container}>
+      <Image
+        source={require("./assets/crossmint-logo.png")}
+        style={styles.logo}
+        resizeMode="contain"
+        accessibilityLabel="Crossmint"
+      />
       <Text style={styles.title}>Buy $5 of XMEME</Text>
       <Text style={styles.subtitle}>Checkout in a browser window, no WebView</Text>
 
       {state.kind === "loading" ? (
         <View style={styles.row}>
-          <ActivityIndicator />
-          <Text>{state.label}</Text>
+          <ActivityIndicator color={colors.green} />
+          <Text style={styles.text}>{state.label}</Text>
         </View>
       ) : (
         <View style={styles.buttons}>
-          <Button title="Buy with card" onPress={() => buy(CARD_ONLY)} />
+          <BuyButton title="Buy with card" onPress={() => buy(CARD_ONLY)} />
           {Platform.OS === "android" && (
-            <Button title="Buy with Google Pay" onPress={() => buy(GOOGLE_PAY_ONLY)} />
+            <BuyButton title="Buy with Google Pay" onPress={() => buy(GOOGLE_PAY_ONLY)} outline />
           )}
         </View>
       )}
@@ -171,7 +205,9 @@ export default function App() {
       {state.kind === "result" && (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>{describe(state.status).title}</Text>
-          <Text selectable>{describe(state.status).detail}</Text>
+          <Text style={styles.text} selectable>
+            {describe(state.status).detail}
+          </Text>
           <Text style={styles.muted} selectable>
             Order {state.status.orderId}
           </Text>
@@ -186,13 +222,35 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
-  title: { fontSize: 24, fontWeight: "600" },
-  subtitle: { color: "#666", textAlign: "center" },
+  container: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 16,
+    padding: 24,
+    backgroundColor: colors.greyBackground,
+  },
+  logo: { width: 160, height: 30, marginBottom: 16 },
+  title: { fontSize: 24, fontWeight: "700", color: colors.dark },
+  subtitle: { color: colors.greyText, textAlign: "center" },
+  text: { color: colors.dark },
   row: { flexDirection: "row", gap: 8, alignItems: "center" },
-  buttons: { gap: 12 },
-  card: { alignSelf: "stretch", padding: 16, borderRadius: 12, backgroundColor: "#f2f2f2", gap: 4 },
-  cardTitle: { fontSize: 18, fontWeight: "600" },
-  muted: { color: "#888", fontSize: 12 },
-  error: { color: "#c00", textAlign: "center" },
+  buttons: { alignSelf: "stretch", gap: 12, marginTop: 8 },
+  button: { backgroundColor: colors.green, borderRadius: 8, paddingVertical: 14, alignItems: "center" },
+  buttonOutline: { backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.green },
+  buttonPressed: { opacity: 0.8 },
+  buttonText: { color: colors.white, fontSize: 16, fontWeight: "600" },
+  buttonTextOutline: { color: colors.greenDark },
+  card: {
+    alignSelf: "stretch",
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    gap: 4,
+  },
+  cardTitle: { fontSize: 18, fontWeight: "600", color: colors.dark },
+  muted: { color: colors.greyText, fontSize: 12 },
+  error: { color: "#DC2626", textAlign: "center" },
 });
