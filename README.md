@@ -1,18 +1,71 @@
-# Crossmint hosted checkout in a browser window (Expo)
+# Crossmint checkout popup (Expo)
 
-An Expo app that sells a memecoin with Crossmint's hosted checkout, paid by card or, on Android, Google Pay. The checkout opens in the system browser window, not in a WebView:
+Crossmint's hosted checkout in a **popup**: the phone's own browser window, opened on top of your app. Chrome Custom Tabs on Android, Safari on iOS. No WebView.
 
-- iOS: `SFSafariViewController` / `ASWebAuthenticationSession`
-- Android: Chrome Custom Tabs
+This sample app buys a token on staging. Users pay by card or, on Android, with Google Pay.
 
-The browser window gives users card autofill and saved cards from Safari and Chrome. It runs in Expo Go.
+<table>
+  <tr>
+    <td align="center" width="20%"><img src="docs/screenshots/android-1-tap-buy.png" alt="The app with Buy with card and Buy with Google Pay buttons" width="160"></td>
+    <td align="center" width="20%"><img src="docs/screenshots/android-2-checkout-popup.png" alt="Crossmint checkout open in a Chrome Custom Tab, showing the Google Pay button" width="160"></td>
+    <td align="center" width="20%"><img src="docs/screenshots/android-3-google-pay.png" alt="The Google Pay sheet over the checkout" width="160"></td>
+    <td align="center" width="20%"><img src="docs/screenshots/android-4-paid.png" alt="Checkout confirms the order" width="160"></td>
+    <td align="center" width="20%"><img src="docs/screenshots/android-5-back-in-app.png" alt="Back in the app, the order shows as delivered" width="160"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>1.</b> The user taps <b>Buy with Google Pay</b></td>
+    <td align="center"><b>2.</b> Checkout opens in the popup, on crossmint.com</td>
+    <td align="center"><b>3.</b> The user taps <b>G Pay</b>, then <b>Pay</b></td>
+    <td align="center"><b>4.</b> Paid</td>
+    <td align="center"><b>5.</b> The user closes the popup and the app shows the order</td>
+  </tr>
+</table>
 
+<sub>Android emulator, staging, Google Pay test environment.</sub>
+
+## What is a checkout popup?
+
+A WebView puts the checkout page inside your app. A popup opens it in the phone's browser instead, as a window over your app. The page runs on crossmint.com, exactly as it does on the web.
+
+| | WebView | Checkout popup |
+| --- | --- | --- |
+| Where the page runs | Inside your app | In the phone's browser, over your app |
+| Google Pay | Runs inside your app, so your Android app needs its own Google Pay approval | Chrome runs it on Crossmint's page, as on the web. Your app never calls Google Pay |
+| Saved cards and autofill | No | Yes, from Chrome or Safari |
+| Payment events | Sent to the app | None. The app asks your server for the order status |
+| Closing the window | The app controls it | iOS: the app closes it when the order is paid. Android: the user closes it with ✕ |
+
+## How it works
+
+1. **Your server creates the order** with Crossmint and sends the app the order ID and its secret.
+2. **The app opens the checkout popup** at Crossmint's hosted checkout URL for that order.
+3. **The user pays** on Crossmint's page, by card or with Google Pay.
+4. **The popup closes and the app asks your server** for the order status, then shows the result.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant App as Your app
+    participant Server as Your server
+    participant Popup as Checkout popup<br/>(crossmint.com)
+    participant Crossmint as Crossmint API
+
+    User->>App: Tap Buy
+    App->>Server: Create order
+    Server->>Crossmint: POST /orders (server key)
+    Crossmint-->>Server: orderId, clientSecret
+    Server-->>App: orderId, clientSecret
+    App->>Popup: Open the hosted checkout URL
+    User->>Popup: Pay with card or Google Pay
+    Popup->>Crossmint: Payment
+    User->>Popup: Close (✕)
+    App->>Server: Order status?
+    Server->>Crossmint: GET /orders/:id
+    Crossmint-->>Server: phase: completed
+    Server-->>App: Delivered
 ```
-App ── POST /create-order ──▶ backend ── POST /api/2022-06-09/orders ──▶ Crossmint
-App ◀── { orderId, clientSecret } ──
-App ── openAuthSessionAsync(hosted checkout URL) ──▶ browser window (user pays)
-App ── GET /orders/:id ──▶ backend ── GET /api/2022-06-09/orders/:id ──▶ Crossmint
-```
+
+The whole app is one file, [`App.tsx`](App.tsx). The server is one file, [`server.ts`](server.ts). The app uses Crossmint's brand colors from one `colors` object in `App.tsx`: change them to match your app.
 
 ## Run it
 
@@ -44,7 +97,7 @@ You need Node 20+, [Deno](https://deno.land) 2+, and Expo Go on a phone or emula
 5. Tap **Buy with card** and pay with the test card `4242 4242 4242 4242`, any future expiry and any CVC.
 6. On Android, tap **Buy with Google Pay** to open the same checkout with only Google Pay. In staging, Google Pay runs in Google's test environment: sign in to a Google account on the device and pick a test card in the Google Pay sheet.
 
-## How it works
+## Under the hood
 
 ### 1. Create the order on the server
 
@@ -107,6 +160,10 @@ The proposal: when the payment completes, the page goes to `redirectUrl?orderId=
 - **Google Play policy:** check the Play payments policy before you ship a browser checkout in an Android app.
 - **Quotes expire.** The page refreshes the quote on its own while it is open. If the order quote expires, create a new order.
 - Staging only. For production, use production keys and set `CROSSMINT_ENV=production` and `EXPO_PUBLIC_CROSSMINT_ENV=production`.
+
+## Using a coding agent
+
+[`AGENTS.md`](AGENTS.md) has the commands, the layout and the Expo rules for coding agents. Point your agent at this repo and ask it to add the popup to your app: the flow is in `App.tsx` and `server.ts`.
 
 ## Related
 
