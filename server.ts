@@ -10,6 +10,7 @@ const RECIPIENT_WALLET = Deno.env.get("RECIPIENT_WALLET");
 const TOKEN_LOCATOR = Deno.env.get("TOKEN_LOCATOR") ??
   "base-sepolia:0xc845b7acbcfd132f5b60b39a37683ff734231500";
 const AMOUNT_USD = Deno.env.get("AMOUNT_USD") ?? "5";
+const RECEIPT_EMAIL = Deno.env.get("RECEIPT_EMAIL") ?? "demo@crossmint.com";
 
 if (!CROSSMINT_SERVER_API_KEY) {
   console.error("missing CROSSMINT_SERVER_API_KEY");
@@ -38,7 +39,7 @@ async function createOrder(): Promise<Response> {
           executionParameters: { mode: "exact-in", amount: AMOUNT_USD, maxSlippageBps: "500" },
         },
       ],
-      payment: { method: "card", receiptEmail: "demo@crossmint.com" },
+      payment: { method: "card", receiptEmail: RECEIPT_EMAIL },
       recipient: { walletAddress: RECIPIENT_WALLET },
     }),
   });
@@ -48,7 +49,12 @@ async function createOrder(): Promise<Response> {
     return Response.json(json, { status: r.status });
   }
   console.log("created order", json.order.orderId);
-  return Response.json({ orderId: json.order.orderId, clientSecret: json.clientSecret });
+  // The app passes receiptEmail to hosted checkout, which prefills the email field with it.
+  return Response.json({
+    orderId: json.order.orderId,
+    clientSecret: json.clientSecret,
+    receiptEmail: RECEIPT_EMAIL,
+  });
 }
 
 // Only return the fields the app needs, never the raw order.

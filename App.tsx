@@ -18,7 +18,7 @@ const PAYMENT_CONFIG = {
 
 const POLL_INTERVAL_MS = 3000;
 
-type CreatedOrder = { orderId: string; clientSecret: string };
+type CreatedOrder = { orderId: string; clientSecret: string; receiptEmail: string };
 
 type OrderStatus = {
   orderId: string;
@@ -39,7 +39,8 @@ function buildHostedCheckoutUrl(order: CreatedOrder, apiKey: string, redirectUrl
   const params = new URLSearchParams({
     clientSecret: order.clientSecret,
     apiKey,
-    payment: JSON.stringify(PAYMENT_CONFIG),
+    // The order's email does not prefill the form: hosted checkout reads it from this param.
+    payment: JSON.stringify({ ...PAYMENT_CONFIG, receiptEmail: order.receiptEmail }),
     // Not supported by hosted checkout yet. See README "Returning to the app".
     redirectUrl,
   });
