@@ -10,11 +10,12 @@ const CROSSMINT_BASE_URL =
 const CLIENT_API_KEY = process.env.EXPO_PUBLIC_CROSSMINT_CLIENT_API_KEY;
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL ?? "http://localhost:3000";
 
-// Card only: the point of the browser window is card autofill and saved cards.
-const PAYMENT_CONFIG = {
-  crypto: { enabled: false },
-  fiat: { enabled: true, allowedMethods: { card: true, applePay: false, googlePay: false } },
-};
+// Card: the browser window adds card autofill and saved cards.
+const CARD_ONLY = { card: true, applePay: false, googlePay: false };
+// Google Pay only. On Android it runs in Chrome Custom Tabs.
+const GOOGLE_PAY_ONLY = { card: false, applePay: false, googlePay: true };
+
+type FiatMethods = typeof CARD_ONLY;
 
 const POLL_INTERVAL_MS = 3000;
 
@@ -35,12 +36,21 @@ type ScreenState =
   | { kind: "result"; status: OrderStatus }
   | { kind: "error"; message: string };
 
-function buildHostedCheckoutUrl(order: CreatedOrder, apiKey: string, redirectUrl: string) {
+function buildHostedCheckoutUrl(
+  order: CreatedOrder,
+  apiKey: string,
+  redirectUrl: string,
+  allowedMethods: FiatMethods,
+) {
   const params = new URLSearchParams({
     clientSecret: order.clientSecret,
     apiKey,
     // The order's email does not prefill the form: hosted checkout reads it from this param.
-    payment: JSON.stringify({ ...PAYMENT_CONFIG, receiptEmail: order.receiptEmail }),
+    payment: JSON.stringify({
+      crypto: { enabled: false },
+      fiat: { enabled: true, allowedMethods },
+      receiptEmail: order.receiptEmail,
+    }),
     // Not supported by hosted checkout yet. See README "Returning to the app".
     redirectUrl,
   });
@@ -113,7 +123,7 @@ export default function App() {
     }, POLL_INTERVAL_MS);
   }
 
-  async function buy() {
+  async function buy(allowedMethods: FiatMethods) {
     if (CLIENT_API_KEY == null) {
       setState({ kind: "error", message: "Set EXPO_PUBLIC_CROSSMINT_CLIENT_API_KEY in .env" });
       return;
@@ -122,7 +132,7 @@ export default function App() {
       setState({ kind: "loading", label: "Creating order…" });
       const order = await createOrder();
       const redirectUrl = Linking.createURL("checkout-complete");
-      const url = buildHostedCheckoutUrl(order, CLIENT_API_KEY, redirectUrl);
+      const url = buildHostedCheckoutUrl(order, CLIENT_API_KEY, redirectUrl, allowedMethods);
 
       setState({ kind: "loading", label: "Waiting for payment…" });
       startPolling(order.orderId);
@@ -142,7 +152,7 @@ export default function App() {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Buy $5 of XMEME</Text>
-      <Text style={styles.subtitle}>Card checkout in a browser window, no WebView</Text>
+      <Text style={styles.subtitle}>Checkout in a browser window, no WebView</Text>
 
       {state.kind === "loading" ? (
         <View style={styles.row}>
@@ -150,7 +160,12 @@ export default function App() {
           <Text>{state.label}</Text>
         </View>
       ) : (
-        <Button title="Buy memecoin" onPress={buy} />
+        <View style={styles.buttons}>
+          <Button title="Buy with card" onPress={() => buy(CARD_ONLY)} />
+          {Platform.OS === "android" && (
+            <Button title="Buy with Google Pay" onPress={() => buy(GOOGLE_PAY_ONLY)} />
+          )}
+        </View>
       )}
 
       {state.kind === "result" && (
@@ -175,6 +190,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 24, fontWeight: "600" },
   subtitle: { color: "#666", textAlign: "center" },
   row: { flexDirection: "row", gap: 8, alignItems: "center" },
+  buttons: { gap: 12 },
   card: { alignSelf: "stretch", padding: 16, borderRadius: 12, backgroundColor: "#f2f2f2", gap: 4 },
   cardTitle: { fontSize: 18, fontWeight: "600" },
   muted: { color: "#888", fontSize: 12 },

@@ -1,6 +1,6 @@
 # Crossmint hosted checkout in a browser window (Expo)
 
-An Expo app that sells a memecoin with Crossmint's hosted card checkout. The checkout opens in the system browser window, not in a WebView:
+An Expo app that sells a memecoin with Crossmint's hosted checkout, paid by card or, on Android, Google Pay. The checkout opens in the system browser window, not in a WebView:
 
 - iOS: `SFSafariViewController` / `ASWebAuthenticationSession`
 - Android: Chrome Custom Tabs
@@ -10,7 +10,7 @@ The browser window gives users card autofill and saved cards from Safari and Chr
 ```
 App ── POST /create-order ──▶ backend ── POST /api/2022-06-09/orders ──▶ Crossmint
 App ◀── { orderId, clientSecret } ──
-App ── openAuthSessionAsync(hosted checkout URL) ──▶ browser window (user pays with card)
+App ── openAuthSessionAsync(hosted checkout URL) ──▶ browser window (user pays)
 App ── GET /orders/:id ──▶ backend ── GET /api/2022-06-09/orders/:id ──▶ Crossmint
 ```
 
@@ -41,7 +41,8 @@ You need Node 20+, [Deno](https://deno.land) 2+, and Expo Go on a phone or emula
    npx expo start
    ```
 
-5. Tap **Buy memecoin** and pay with the test card `4242 4242 4242 4242`, any future expiry and any CVC.
+5. Tap **Buy with card** and pay with the test card `4242 4242 4242 4242`, any future expiry and any CVC.
+6. On Android, tap **Buy with Google Pay** to open the same checkout with only Google Pay. In staging, Google Pay runs in Google's test environment: sign in to a Google account on the device and pick a test card in the Google Pay sheet.
 
 ## How it works
 
@@ -71,7 +72,7 @@ https://staging.crossmint.com/sdk/2024-03-05/hosted-checkout/{orderId}?clientSec
 | --- | --- |
 | `clientSecret` | From the create-order response. Lets the page read and pay this order. |
 | `apiKey` | Client API key. |
-| `payment` | JSON. This demo shows card only: `{"crypto":{"enabled":false},"fiat":{"enabled":true,"allowedMethods":{"card":true,"applePay":false,"googlePay":false}}}` |
+| `payment` | JSON. Card: `{"crypto":{"enabled":false},"fiat":{"enabled":true,"allowedMethods":{"card":true,"applePay":false,"googlePay":false}}}`. Google Pay only: the same with `"card":false` and `"googlePay":true`. |
 | `redirectUrl` | The app's deep link. **Not supported by hosted checkout yet**, see below. |
 
 The app opens it with `WebBrowser.openAuthSessionAsync(url, redirectUrl)` from `expo-web-browser`.
