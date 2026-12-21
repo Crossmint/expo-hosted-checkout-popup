@@ -17,6 +17,18 @@ const GOOGLE_PAY_ONLY = { card: false, applePay: false, googlePay: true };
 
 type FiatMethods = typeof CARD_ONLY;
 
+// What the checkout page shows: the payment method and nothing else.
+const CHECKOUT_APPEARANCE = {
+  rules: {
+    // The order already has the wallet and the receipt email.
+    DestinationInput: { display: "hidden" },
+    ReceiptEmailInput: { display: "hidden" },
+    FeeSummary: { display: "hidden" },
+    // Show every error on the page. Google Pay and Apple Pay errors are hidden without this.
+    GlobalMessage: { display: "visible" },
+  },
+};
+
 const POLL_INTERVAL_MS = 3000;
 
 type CreatedOrder = { orderId: string; clientSecret: string; receiptEmail: string };
@@ -36,25 +48,28 @@ type ScreenState =
   | { kind: "result"; status: OrderStatus }
   | { kind: "error"; message: string };
 
-function buildHostedCheckoutUrl(
+// Crossmint's checkout page for an existing order, the same page a WebView integration loads.
+function buildCheckoutUrl(
   order: CreatedOrder,
   apiKey: string,
   redirectUrl: string,
   allowedMethods: FiatMethods,
 ) {
   const params = new URLSearchParams({
+    orderId: order.orderId,
     clientSecret: order.clientSecret,
     apiKey,
-    // The order's email does not prefill the form: hosted checkout reads it from this param.
     payment: JSON.stringify({
       crypto: { enabled: false },
       fiat: { enabled: true, allowedMethods },
+      // The receipt email input is hidden, so the page takes the email from here.
       receiptEmail: order.receiptEmail,
     }),
-    // Not supported by hosted checkout yet. See README "Returning to the app".
+    appearance: JSON.stringify(CHECKOUT_APPEARANCE),
+    // Not supported by the checkout yet. See README "Returning to the app".
     redirectUrl,
   });
-  return `${CROSSMINT_BASE_URL}/sdk/2024-03-05/hosted-checkout/${encodeURIComponent(order.orderId)}?${params}`;
+  return `${CROSSMINT_BASE_URL}/sdk/2024-03-05/embedded-checkout?${params}`;
 }
 
 async function createOrder(): Promise<CreatedOrder> {
@@ -132,7 +147,7 @@ export default function App() {
     }
   }
 
-  // Fallback until hosted checkout supports redirectUrl: watch the order from the app and close
+  // Fallback until the checkout supports redirectUrl: watch the order from the app and close
   // the window when it is paid. dismissBrowser only works on iOS; on Android the user closes it.
   function startPolling(orderId: string) {
     stopPolling();
@@ -160,7 +175,7 @@ export default function App() {
       setState({ kind: "loading", label: "Creating order…" });
       const order = await createOrder();
       const redirectUrl = Linking.createURL("checkout-complete");
-      const url = buildHostedCheckoutUrl(order, CLIENT_API_KEY, redirectUrl, allowedMethods);
+      const url = buildCheckoutUrl(order, CLIENT_API_KEY, redirectUrl, allowedMethods);
 
       setState({ kind: "loading", label: "Waiting for payment…" });
       startPolling(order.orderId);
