@@ -49,7 +49,7 @@ async function createOrder(): Promise<Response> {
     return Response.json(json, { status: r.status });
   }
   console.log("created order", json.order.orderId);
-  // The app passes receiptEmail to hosted checkout, which prefills the email field with it.
+  // The app passes receiptEmail to the checkout page, which hides the email input and uses it.
   return Response.json({
     orderId: json.order.orderId,
     clientSecret: json.clientSecret,
