@@ -19,7 +19,7 @@ const GOOGLE_PAY_ONLY = { card: false, applePay: false, googlePay: true };
 
 type FiatMethods = typeof CARD_ONLY;
 
-// What the checkout page shows: the payment method and the fee breakdown.
+// What the checkout page hides and shows.
 const CHECKOUT_APPEARANCE = {
   rules: {
     // The order already has the wallet and the receipt email.
@@ -40,8 +40,9 @@ type OrderStatus = {
   orderId: string;
   phase: "quote" | "payment" | "delivery" | "completed";
   quoteStatus?: string;
-  paymentStatus?: string;
   deliveryStatus?: string;
+  declined: boolean;
+  refunded: boolean;
   txId?: string;
 };
 
@@ -89,14 +90,15 @@ async function getOrderStatus(order: CreatedOrder, apiKey: string): Promise<Orde
     orderId: json.orderId,
     phase: json.phase,
     quoteStatus: json.quote?.status,
-    paymentStatus: json.payment?.status,
     deliveryStatus: json.lineItems?.[0]?.delivery?.status,
+    declined: json.payment?.failureReason != null,
+    refunded: json.payment?.refunded != null,
     txId: json.lineItems?.[0]?.delivery?.txId,
   };
 }
 
-// Android: a Chrome Custom Tab over half the screen (modules/popup-tab, needs a development build).
-// iOS and Expo Go: a full-screen browser window from expo-web-browser.
+// Native popup: a Chrome tab over half the screen (modules/popup-tab, Android development build).
+// Barebones: the browser window from expo-web-browser (Expo Go and iOS).
 function openPopup(url: string): Promise<unknown> {
   if (PopupTab) {
     return PopupTab.open(url, POPUP_HEIGHT);
@@ -156,18 +158,26 @@ function BuyButton(props: { title: string; onPress: () => void; outline?: boolea
   );
 }
 
-function isPaid(status: OrderStatus) {
+// The payment went through or the order ended, so the popup has nothing left to do.
+function isCheckoutDone(status: OrderStatus) {
   return status.phase === "delivery" || status.phase === "completed";
 }
 
 function describe(status: OrderStatus) {
+  // "completed" also covers refunded orders and failed deliveries.
+  if (status.refunded) {
+    return { title: "Payment refunded", detail: "The payment was returned." };
+  }
+  if (status.deliveryStatus === "failed") {
+    return { title: "Delivery failed", detail: "The tokens were not delivered." };
+  }
   if (status.phase === "completed") {
     return { title: "Delivered", detail: status.txId ?? "Tokens are in the wallet." };
   }
   if (status.phase === "delivery") {
     return { title: "Payment received", detail: "Tokens are on the way." };
   }
-  if (status.paymentStatus === "failed") {
+  if (status.declined) {
     return { title: "Payment failed", detail: "Try another card." };
   }
   if (status.quoteStatus === "expired" || status.quoteStatus === "all-line-items-unavailable") {
@@ -200,11 +210,11 @@ export default function App() {
         setPopupOpen(false);
       });
 
-      // Watch the order while the popup is open, and close the popup once the order is paid.
+      // Watch the order while the popup is open, and close it once the checkout is done.
       while (open) {
         await wait(POLL_INTERVAL_MS);
         const status = await getOrderStatus(order, apiKey).catch(() => null);
-        if (open && status != null && isPaid(status)) {
+        if (open && status != null && isCheckoutDone(status)) {
           await closePopup();
         }
       }

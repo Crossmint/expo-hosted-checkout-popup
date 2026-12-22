@@ -3,6 +3,7 @@ package expo.modules.popuptab
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
@@ -11,6 +12,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 
 // Matches the tab's result to this module.
 private const val REQUEST_CODE = 4711
+private const val CHROME = "com.android.chrome"
 
 // Opens a URL in a Chrome Custom Tab that covers part of the screen (Chrome calls it a
 // Partial Custom Tab), and closes it when the app asks.
@@ -30,6 +32,9 @@ class PopupTabModule : Module() {
         .build()
         .intent
       intent.data = Uri.parse(url)
+      // Another default browser may ignore the height, so use Chrome when it is installed.
+      // Without Chrome this is null, and the default browser opens the page.
+      intent.setPackage(CustomTabsClient.getPackageName(activity, listOf(CHROME), true))
       closed?.resolve(null)
       closed = promise
       // Chrome shows a partial tab only when it is started for a result.
