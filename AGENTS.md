@@ -27,7 +27,8 @@ Run lint and typecheck before declaring any task done.
 
 - `App.tsx` is the whole app (one screen, no router). `server.ts` is the Deno backend; check it with `deno check server.ts`, not `tsc`.
 - `modules/popup-tab` is a local Expo module in Kotlin, Android only: it opens a Chrome tab over part of the screen, closes it, and waits between order checks. After a change in it, run `npx expo run:android` again.
-- The module is optional. `PopupTab` is `null` in Expo Go and on iOS, and `openPopup`, `closePopup` and `wait` in `App.tsx` then use `expo-web-browser` and `setTimeout`.
+- Two options share the same code: **barebones** (`expo-web-browser`, no native code, full screen) and **native popup** (`modules/popup-tab`, half screen, the app closes it). `PopupTab` is `null` in Expo Go and on iOS, and `openPopup`, `closePopup` and `wait` in `App.tsx` then use barebones.
+- When you add this popup to another app, ask which option they want first. The README section "Pick your option" says what to copy for each.
 
 ## Building with EAS
 

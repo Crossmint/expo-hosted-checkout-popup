@@ -4,6 +4,11 @@ Crossmint's checkout in a **popup**: the phone's own browser, opened on top of y
 
 This sample app buys USDC on staging. Users pay by card or, on Android, with Google Pay.
 
+There are two ways to use it, and this repo has both:
+
+- **[Barebones](#option-1-barebones)**: no native code. The checkout opens in a full-screen browser window.
+- **[Native popup](#option-2-native-popup)**: a small Android module opens it over half the screen and closes it after payment.
+
 <table>
   <tr>
     <td align="center" width="25%"><img src="docs/screenshots/android-1-tap-buy.png" alt="The app with Buy with card and Buy with Google Pay buttons" width="190"></td>
@@ -19,7 +24,7 @@ This sample app buys USDC on staging. Users pay by card or, on Android, with Goo
   </tr>
 </table>
 
-<sub>Android emulator, staging, Google Pay test environment.</sub>
+<sub>The native popup on an Android emulator, staging, Google Pay test environment.</sub>
 
 ## What is a checkout popup?
 
@@ -32,27 +37,72 @@ A WebView puts the checkout page inside your app. A popup opens it in the phone'
 | Saved cards and autofill | No | Yes, from Chrome or Safari |
 | Payment events | Sent to the app | None. The app reads the order status |
 
-## With or without native code
+## Pick your option
 
-On Android the popup works in two ways. Google Pay is the same in both.
+The checkout page, the order and Google Pay are the same in both. The difference is how much your app controls the window on Android.
 
-| | Without native code | With the Android module |
+| | Barebones | Native popup |
 | --- | --- | --- |
-| Size | Full screen | Half the screen, with your app dimmed behind it |
-| Closing | The user closes it with ✕ after paying | The app closes it once the order is paid |
-| What you add | `expo-web-browser` | [`modules/popup-tab`](modules/popup-tab), about 60 lines of Kotlin |
-| Runs in Expo Go | Yes | No, it needs a new build of your app |
+| Pick it if | You want the least work and no native code | You want the checkout to feel like part of your app |
+| Size on Android | Full screen | Half the screen, with your app dimmed behind it |
+| Closing on Android | The user closes it with ✕ after paying | The app closes it once the order is paid |
+| What you add | [`expo-web-browser`](https://docs.expo.dev/versions/latest/sdk/webbrowser/) | The same, plus [`modules/popup-tab`](modules/popup-tab), 60 lines of Kotlin |
+| New build of your app | Only if it does not have `expo-web-browser` yet | Yes |
+| Runs in Expo Go | Yes | No |
 
-The module only gives the app more control of the popup. `openPopup` in `App.tsx` uses it when it is in the build, and falls back to `expo-web-browser` when it is not.
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/android-barebones.png" alt="Barebones: the checkout fills the whole screen" width="190"></td>
+    <td align="center"><img src="docs/screenshots/android-2-checkout-popup.png" alt="Native popup: the checkout covers the lower half of the screen, with the app dimmed behind it" width="190"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Barebones</b></td>
+    <td align="center"><b>Native popup</b></td>
+  </tr>
+</table>
 
-iOS uses `expo-web-browser`, and the app closes the window once the order is paid.
+iOS is the same in both: `expo-web-browser` opens the window, and the app closes it once the order is paid.
+
+You can start with barebones and add the native popup later. `App.tsx` has both: it uses the module when it is in the build, and `expo-web-browser` when it is not.
+
+### Option 1: barebones
+
+Open the checkout URL, wait until the user closes the window, then read the order:
+
+```ts
+await WebBrowser.openAuthSessionAsync(checkoutUrl, Linking.createURL("checkout-complete"));
+const status = await getOrderStatus(order, apiKey);
+```
+
+Copy `buildCheckoutUrl` and `getOrderStatus` from [`App.tsx`](App.tsx), and the order creation from [`server.ts`](server.ts). To try it here, run `npx expo start` and open the app in Expo Go.
+
+### Option 2: native popup
+
+Copy the [`modules/popup-tab`](modules/popup-tab) folder into the `modules` folder of your Expo app and make a new build. Then open the popup at half height, check the order while it is open, and close it once the checkout is done:
+
+```ts
+let open = true;
+const closed = PopupTab.open(checkoutUrl, 0.5).finally(() => {
+  open = false;
+});
+while (open) {
+  await PopupTab.wait(3000);
+  const status = await getOrderStatus(order, apiKey);
+  if (open && isCheckoutDone(status)) {
+    await PopupTab.close();
+  }
+}
+await closed;
+```
+
+`buy` in [`App.tsx`](App.tsx) has the full version, with the dimmed background and the fallback to barebones. To try it here, run `npx expo run:android`.
 
 ## How it works
 
 1. **Your server creates the order** with Crossmint and sends the app the order ID and its secret.
 2. **The app opens the popup** at Crossmint's checkout URL for that order.
 3. **The user pays** on Crossmint's page, by card or with Google Pay. Any payment error shows on the page.
-4. **The app checks the order** every 3 seconds. Once it is paid, the app closes the popup and shows the result.
+4. **The app checks the order** every 3 seconds. Once it is paid, the app closes the popup and shows the result. With barebones on Android, the user closes it and the app checks the order then.
 
 ```mermaid
 sequenceDiagram
@@ -82,7 +132,7 @@ The app is [`App.tsx`](App.tsx), the server is [`server.ts`](server.ts), and the
 
 ## Run it
 
-You need Node 20+ and [Deno](https://deno.land) 2+. For the half-screen popup you also need the Android SDK (Android Studio installs it). Without it, use Expo Go.
+You need Node 20+ and [Deno](https://deno.land) 2+. The native popup also needs the Android SDK (Android Studio installs it). Barebones runs in Expo Go.
 
 1. Create a staging project in the [Crossmint console](https://staging.crossmint.com/console) and two API keys:
    - a server key with the `orders.create` scope;
@@ -106,11 +156,11 @@ You need Node 20+ and [Deno](https://deno.land) 2+. For the half-screen popup yo
    npm install
    ```
 
-5. Start the app, with or without the Android module:
+5. Start the app with the option you want:
 
    ```bash
-   npx expo run:android   # half-screen popup: builds the app with the module
-   npx expo start         # full-screen popup: open it in Expo Go
+   npx expo start         # barebones: open it in Expo Go
+   npx expo run:android   # native popup: builds the app with the module
    ```
 
 6. Tap **Buy with card** and pay with the test card `4242 4242 4242 4242`, any future expiry and any CVC.
@@ -158,13 +208,13 @@ The `appearance` rules (`CHECKOUT_APPEARANCE` in `App.tsx`):
 | `ReceiptEmailInput: { display: "hidden" }` | Hides the receipt email input. |
 | `GlobalMessage: { display: "visible" }` | Shows every payment error on the page. Without it, Google Pay and Apple Pay errors are not shown. |
 
-### 3. Control the popup on Android
+### 3. Control the popup on Android (native popup only)
 
 [`PopupTabModule.kt`](modules/popup-tab/android/src/main/java/expo/modules/popuptab/PopupTabModule.kt) has three functions:
 
 | Function | What it does |
 | --- | --- |
-| `open(url, heightRatio)` | Opens the URL in a [Partial Custom Tab](https://developer.chrome.com/docs/android/custom-tabs/guide-partial-custom-tabs), a standard feature since Chrome 107. Resolves when the tab closes. Chrome's minimum height is half the screen. |
+| `open(url, heightRatio)` | Opens the URL in a [Partial Custom Tab](https://developer.chrome.com/docs/android/custom-tabs/guide-partial-custom-tabs), a standard feature since Chrome 107. Resolves when the tab closes. Chrome's minimum height is half the screen. It uses Chrome even when another browser is the default. |
 | `close()` | Closes the tab. |
 | `wait(ms)` | Waits between two checks of the order. React Native stops `setTimeout` on Android while the tab is in front. |
 
@@ -182,17 +232,23 @@ authorization: <clientSecret>
 
 | Order field | Meaning in the app |
 | --- | --- |
-| `phase: "delivery"` | Paid, USDC on the way. The app closes the popup |
-| `phase: "completed"` | Delivered, `txId` is set |
-| `payment.status: "failed"` | Card declined |
+| `phase: "delivery"` | Paid, USDC on the way |
+| `phase: "completed"` | The order ended. Read the delivery status, because failed deliveries and refunds end here too |
+| `lineItems[0].delivery.status: "completed"` | Delivered, `txId` is set |
+| `lineItems[0].delivery.status: "failed"` | Not delivered |
+| `payment.refunded` | The payment was refunded |
+| `payment.failureReason` | The payment was declined |
 | `quote.status: "expired"` or `"all-line-items-unavailable"` | Price expired, create a new order |
 
-Without the module, Android runs these checks only after the user closes the popup.
+The app closes the popup when the phase is `delivery` or `completed`, and then shows the result.
+
+With barebones, Android runs these checks only after the user closes the window.
 
 ## Known limits
 
 - **The user taps the G Pay button.** The Google Pay sheet opens from a tap on Crossmint's page, not by itself.
 - **The page has no side margins.** The checkout page is made to sit inside a WebView or iframe that adds its own padding, so in the popup the Google Pay button runs edge to edge.
+- **The browser on Android.** The native popup needs Chrome 107 or later for the half-screen size. Without Chrome, the default browser opens the page and may show it full screen. Barebones prefers the phone's default browser, which may not be Chrome.
 - **Expo Go on Android** can show its home screen after the popup closes. The app is still running behind it: open it from recent apps. A build of the app does not have this problem.
 - **Google Play policy:** check the Play payments policy before you ship a browser checkout in an Android app.
 - **Quotes expire.** The page refreshes the quote on its own while it is open. If the order quote expires, create a new order.
@@ -200,7 +256,7 @@ Without the module, Android runs these checks only after the user closes the pop
 
 ## Using a coding agent
 
-Point your agent at this repo and ask it to add the popup to your app. [`AGENTS.md`](AGENTS.md) has the commands, the layout and the Expo rules. The flow is in `App.tsx` and `server.ts`, and `modules/popup-tab` can be copied as it is into the `modules` folder of an Expo app.
+Point your agent at this repo, tell it which option you want (barebones or native popup), and ask it to add the popup to your app. [`AGENTS.md`](AGENTS.md) has the commands, the layout and the Expo rules. The flow is in `App.tsx` and `server.ts`.
 
 ## Related
 
