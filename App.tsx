@@ -1,8 +1,10 @@
 import * as Linking from "expo-linking";
 import { StatusBar } from "expo-status-bar";
 import * as WebBrowser from "expo-web-browser";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+
+import { PopupTab } from "./modules/popup-tab";
 
 const CROSSMINT_ENV = process.env.EXPO_PUBLIC_CROSSMINT_ENV ?? "staging";
 const CROSSMINT_BASE_URL =
@@ -17,19 +19,20 @@ const GOOGLE_PAY_ONLY = { card: false, applePay: false, googlePay: true };
 
 type FiatMethods = typeof CARD_ONLY;
 
-// What the checkout page shows: the payment method and nothing else.
+// What the checkout page shows: the payment method and the fee breakdown.
 const CHECKOUT_APPEARANCE = {
   rules: {
     // The order already has the wallet and the receipt email.
     DestinationInput: { display: "hidden" },
     ReceiptEmailInput: { display: "hidden" },
-    FeeSummary: { display: "hidden" },
     // Show every error on the page. Google Pay and Apple Pay errors are hidden without this.
     GlobalMessage: { display: "visible" },
   },
 };
 
 const POLL_INTERVAL_MS = 3000;
+// Height of the popup on Android, as a share of the screen. Chrome's minimum is half.
+const POPUP_HEIGHT = 0.5;
 
 type CreatedOrder = { orderId: string; clientSecret: string; receiptEmail: string };
 
@@ -73,12 +76,54 @@ async function createOrder(): Promise<CreatedOrder> {
   return r.json();
 }
 
-async function getOrderStatus(orderId: string): Promise<OrderStatus> {
-  const r = await fetch(`${BACKEND_URL}/orders/${orderId}`);
+// Reads the order from Crossmint with the client key and the order's clientSecret.
+async function getOrderStatus(order: CreatedOrder, apiKey: string): Promise<OrderStatus> {
+  const r = await fetch(`${CROSSMINT_BASE_URL}/api/2022-06-09/orders/${order.orderId}`, {
+    headers: { "x-api-key": apiKey, authorization: order.clientSecret },
+  });
   if (!r.ok) {
     throw new Error(`get order failed: ${r.status} ${await r.text()}`);
   }
-  return r.json();
+  const json = await r.json();
+  return {
+    orderId: json.orderId,
+    phase: json.phase,
+    quoteStatus: json.quote?.status,
+    paymentStatus: json.payment?.status,
+    deliveryStatus: json.lineItems?.[0]?.delivery?.status,
+    txId: json.lineItems?.[0]?.delivery?.txId,
+  };
+}
+
+// Android: a Chrome Custom Tab over half the screen (modules/popup-tab, needs a development build).
+// iOS and Expo Go: a full-screen browser window from expo-web-browser.
+function openPopup(url: string): Promise<unknown> {
+  if (PopupTab) {
+    return PopupTab.open(url, POPUP_HEIGHT);
+  }
+  // Resolves when the window closes.
+  return WebBrowser.openAuthSessionAsync(url, Linking.createURL("checkout-complete"));
+}
+
+async function closePopup() {
+  if (PopupTab) {
+    await PopupTab.close();
+  } else if (Platform.OS === "ios") {
+    WebBrowser.dismissAuthSession();
+  }
+}
+
+// On Android, setTimeout stops while the tab is in front, so the native module waits instead.
+function wait(ms: number): Promise<unknown> {
+  if (PopupTab) {
+    return PopupTab.wait(ms);
+  }
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Resolves after the screen has drawn the last state change.
+function nextFrame(): Promise<unknown> {
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
 
 // Crossmint brand colors.
@@ -90,6 +135,8 @@ const colors = {
   greyText: "#6B7280",
   border: "#E5E7EB",
   white: "#FFFFFF",
+  // Base dark at 50%, behind the popup.
+  backdrop: "rgba(10, 24, 37, 0.5)",
 };
 
 function BuyButton(props: { title: string; onPress: () => void; outline?: boolean }) {
@@ -131,54 +178,41 @@ function describe(status: OrderStatus) {
 
 export default function App() {
   const [state, setState] = useState<ScreenState>({ kind: "idle" });
-  const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  function stopPolling() {
-    if (pollTimer.current != null) {
-      clearInterval(pollTimer.current);
-      pollTimer.current = null;
-    }
-  }
-
-  // Watch the order from the app and close the window when it is paid.
-  // dismissBrowser only works on iOS; on Android the user closes it.
-  function startPolling(orderId: string) {
-    stopPolling();
-    pollTimer.current = setInterval(async () => {
-      try {
-        const status = await getOrderStatus(orderId);
-        if (isPaid(status)) {
-          stopPolling();
-          if (Platform.OS === "ios") {
-            WebBrowser.dismissBrowser();
-          }
-        }
-      } catch {
-        // keep polling
-      }
-    }, POLL_INTERVAL_MS);
-  }
+  const [popupOpen, setPopupOpen] = useState(false);
 
   async function buy(allowedMethods: FiatMethods) {
-    if (CLIENT_API_KEY == null) {
+    const apiKey = CLIENT_API_KEY;
+    if (apiKey == null) {
       setState({ kind: "error", message: "Set EXPO_PUBLIC_CROSSMINT_CLIENT_API_KEY in .env" });
       return;
     }
     try {
       setState({ kind: "loading", label: "Creating order…" });
       const order = await createOrder();
-      const url = buildCheckoutUrl(order, CLIENT_API_KEY, allowedMethods);
 
       setState({ kind: "loading", label: "Waiting for payment…" });
-      startPolling(order.orderId);
-      // Resolves when dismissBrowser is called or when the user closes the window.
-      await WebBrowser.openAuthSessionAsync(url, Linking.createURL("checkout-complete"));
-      stopPolling();
+      setPopupOpen(true);
+      // Draw the backdrop first: Android stops drawing the app once the tab is in front.
+      await nextFrame();
+      let open = true;
+      const closed = openPopup(buildCheckoutUrl(order, apiKey, allowedMethods)).finally(() => {
+        open = false;
+        setPopupOpen(false);
+      });
+
+      // Watch the order while the popup is open, and close the popup once the order is paid.
+      while (open) {
+        await wait(POLL_INTERVAL_MS);
+        const status = await getOrderStatus(order, apiKey).catch(() => null);
+        if (open && status != null && isPaid(status)) {
+          await closePopup();
+        }
+      }
+      await closed;
 
       setState({ kind: "loading", label: "Checking order…" });
-      setState({ kind: "result", status: await getOrderStatus(order.orderId) });
+      setState({ kind: "result", status: await getOrderStatus(order, apiKey) });
     } catch (err) {
-      stopPolling();
       setState({ kind: "error", message: String(err) });
     }
   }
@@ -191,7 +225,7 @@ export default function App() {
         resizeMode="contain"
         accessibilityLabel="Crossmint"
       />
-      <Text style={styles.title}>Buy $5 of XMEME</Text>
+      <Text style={styles.title}>Buy $5 of USDC</Text>
       <Text style={styles.subtitle}>Checkout in a browser window, no WebView</Text>
 
       {state.kind === "loading" ? (
@@ -221,6 +255,9 @@ export default function App() {
       )}
 
       {state.kind === "error" && <Text style={styles.error}>{state.message}</Text>}
+
+      {/* Dims the app behind the popup, like a modal backdrop. */}
+      {popupOpen && <View style={styles.backdrop} />}
 
       <StatusBar style="auto" />
     </View>
@@ -259,4 +296,5 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 18, fontWeight: "600", color: colors.dark },
   muted: { color: colors.greyText, fontSize: 12 },
   error: { color: "#DC2626", textAlign: "center" },
+  backdrop: { position: "absolute", inset: 0, backgroundColor: colors.backdrop },
 });
