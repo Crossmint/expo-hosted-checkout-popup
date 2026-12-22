@@ -237,7 +237,7 @@ authorization: <clientSecret>
 | `lineItems[0].delivery.status: "completed"` | Delivered, `txId` is set |
 | `lineItems[0].delivery.status: "failed"` | Not delivered |
 | `payment.refunded` | The payment was refunded |
-| `payment.failureReason` | The payment was declined |
+| `payment.failureReason` | The payment was declined. Show `failureReason.message` to the buyer |
 | `quote.status: "expired"` or `"all-line-items-unavailable"` | Price expired, create a new order |
 
 The app closes the popup when the phase is `delivery` or `completed`, and then shows the result.

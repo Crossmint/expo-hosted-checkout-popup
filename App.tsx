@@ -42,6 +42,7 @@ type OrderStatus = {
   quoteStatus?: string;
   deliveryStatus?: string;
   declined: boolean;
+  declineMessage?: string;
   refunded: boolean;
   txId?: string;
 };
@@ -92,6 +93,7 @@ async function getOrderStatus(order: CreatedOrder, apiKey: string): Promise<Orde
     quoteStatus: json.quote?.status,
     deliveryStatus: json.lineItems?.[0]?.delivery?.status,
     declined: json.payment?.failureReason != null,
+    declineMessage: json.payment?.failureReason?.message,
     refunded: json.payment?.refunded != null,
     txId: json.lineItems?.[0]?.delivery?.txId,
   };
@@ -178,7 +180,8 @@ function describe(status: OrderStatus) {
     return { title: "Payment received", detail: "Tokens are on the way." };
   }
   if (status.declined) {
-    return { title: "Payment failed", detail: "Try another card." };
+    // Crossmint's message tells the buyer what to do next: some declines must not be retried.
+    return { title: "Payment failed", detail: status.declineMessage ?? "The payment was declined." };
   }
   if (status.quoteStatus === "expired" || status.quoteStatus === "all-line-items-unavailable") {
     return { title: "Price expired", detail: "Tap Buy again to get a new price." };
