@@ -19,14 +19,14 @@ const GOOGLE_PAY_ONLY = { card: false, applePay: false, googlePay: true };
 
 type FiatMethods = typeof CARD_ONLY;
 
-// What the checkout page hides and shows.
+// How the checkout page looks, and what it hides and shows.
 const CHECKOUT_APPEARANCE = {
+  // Less space between the rows. The default is 3.33px.
+  variables: { spacingUnit: "2.5px" },
   rules: {
     // The order already has the wallet and the receipt email.
     DestinationInput: { display: "hidden" },
     ReceiptEmailInput: { display: "hidden" },
-    // Show every error on the page. Google Pay and Apple Pay errors are hidden without this.
-    GlobalMessage: { display: "visible" },
   },
 };
 
@@ -53,10 +53,9 @@ type ScreenState =
   | { kind: "result"; status: OrderStatus }
   | { kind: "error"; message: string };
 
-// Crossmint's checkout page for an existing order, the same page a WebView integration loads.
+// Crossmint's hosted checkout page for an existing order. It shows the token, the amount and the payment form.
 function buildCheckoutUrl(order: CreatedOrder, apiKey: string, allowedMethods: FiatMethods) {
   const params = new URLSearchParams({
-    orderId: order.orderId,
     clientSecret: order.clientSecret,
     apiKey,
     payment: JSON.stringify({
@@ -67,7 +66,7 @@ function buildCheckoutUrl(order: CreatedOrder, apiKey: string, allowedMethods: F
     }),
     appearance: JSON.stringify(CHECKOUT_APPEARANCE),
   });
-  return `${CROSSMINT_BASE_URL}/sdk/2024-03-05/embedded-checkout?${params}`;
+  return `${CROSSMINT_BASE_URL}/sdk/2024-03-05/hosted-checkout/${order.orderId}?${params}`;
 }
 
 async function createOrder(): Promise<CreatedOrder> {
@@ -160,9 +159,11 @@ function BuyButton(props: { title: string; onPress: () => void; outline?: boolea
   );
 }
 
-// The payment went through or the order ended, so the popup has nothing left to do.
-function isCheckoutDone(status: OrderStatus) {
-  return status.phase === "delivery" || status.phase === "completed";
+// The popup has nothing left to do: the payment went through, the order ended, or Google Pay was declined.
+// The page doesn't show Google Pay errors, so the app shows them. Card errors show on the page, to try again there.
+function isCheckoutDone(status: OrderStatus, allowedMethods: FiatMethods) {
+  const googlePayDeclined = status.declined && !allowedMethods.card;
+  return status.phase === "delivery" || status.phase === "completed" || googlePayDeclined;
 }
 
 function describe(status: OrderStatus) {
@@ -217,7 +218,7 @@ export default function App() {
       while (open) {
         await wait(POLL_INTERVAL_MS);
         const status = await getOrderStatus(order, apiKey).catch(() => null);
-        if (open && status != null && isCheckoutDone(status)) {
+        if (open && status != null && isCheckoutDone(status, allowedMethods)) {
           await closePopup();
         }
       }
@@ -270,7 +271,11 @@ export default function App() {
       {state.kind === "error" && <Text style={styles.error}>{state.message}</Text>}
 
       {/* Dims the app behind the popup, like a modal backdrop. */}
-      {popupOpen && <View style={styles.backdrop} />}
+      {popupOpen && (
+        <View style={styles.backdrop}>
+          <View style={styles.sheetBottom} />
+        </View>
+      )}
 
       <StatusBar style="auto" />
     </View>
@@ -310,4 +315,6 @@ const styles = StyleSheet.create({
   muted: { color: colors.greyText, fontSize: 12 },
   error: { color: "#DC2626", textAlign: "center" },
   backdrop: { position: "absolute", inset: 0, backgroundColor: colors.backdrop },
+  // Chrome ends the tab above the navigation bar. This fills that strip, so the popup reaches the edge.
+  sheetBottom: { position: "absolute", left: 0, right: 0, bottom: 0, height: 48, backgroundColor: "#FFFFFF" },
 });

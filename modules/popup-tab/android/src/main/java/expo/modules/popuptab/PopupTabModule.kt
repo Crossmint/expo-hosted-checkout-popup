@@ -27,8 +27,11 @@ class PopupTabModule : Module() {
       val activity = appContext.throwingActivity
       val height = (activity.resources.displayMetrics.heightPixels * heightRatio).toInt()
       val intent = CustomTabsIntent.Builder()
-        .setInitialActivityHeightPx(height, CustomTabsIntent.ACTIVITY_HEIGHT_FIXED)
+        // The user can drag the tab by its bar: down closes it, up makes it full screen.
+        .setInitialActivityHeightPx(height, CustomTabsIntent.ACTIVITY_HEIGHT_ADJUSTABLE)
         .setToolbarCornerRadiusDp(16)
+        // The checkout URL is private to this order, so the bar has no share button.
+        .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
         .build()
         .intent
       intent.data = Uri.parse(url)
