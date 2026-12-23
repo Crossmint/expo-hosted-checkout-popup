@@ -44,7 +44,7 @@ The checkout page, the order and Google Pay are the same in both. The difference
 | | Barebones | Native popup |
 | --- | --- | --- |
 | Pick it if | You want the least work and no native code | You want the checkout to feel like part of your app |
-| Size on Android | Full screen | Half the screen, with your app dimmed behind it |
+| Size on Android | Full screen | Half the screen, with your app dimmed behind it. The user can drag it up to full screen, or down to close it |
 | Closing on Android | The user closes it with ✕ after paying | The app closes it once the order is paid |
 | What you add | [`expo-web-browser`](https://docs.expo.dev/versions/latest/sdk/webbrowser/) | The same, plus [`modules/popup-tab`](modules/popup-tab), 60 lines of Kotlin |
 | New build of your app | Only if it does not have `expo-web-browser` yet | Yes |
@@ -88,7 +88,7 @@ const closed = PopupTab.open(checkoutUrl, 0.5).finally(() => {
 while (open) {
   await PopupTab.wait(3000);
   const status = await getOrderStatus(order, apiKey);
-  if (open && isCheckoutDone(status)) {
+  if (open && isCheckoutDone(status, allowedMethods)) {
     await PopupTab.close();
   }
 }
@@ -101,8 +101,8 @@ await closed;
 
 1. **Your server creates the order** with Crossmint and sends the app the order ID and its secret.
 2. **The app opens the popup** at Crossmint's checkout URL for that order.
-3. **The user pays** on Crossmint's page, by card or with Google Pay. Any payment error shows on the page.
-4. **The app checks the order** every 3 seconds. Once it is paid, the app closes the popup and shows the result. With barebones on Android, the user closes it and the app checks the order then.
+3. **The user pays** on Crossmint's page, by card or with Google Pay. Card errors show on the page.
+4. **The app checks the order** every 3 seconds. Once it is paid, or Google Pay is declined, the app closes the popup and shows the result. With barebones on Android, the user closes it and the app checks the order then.
 
 ```mermaid
 sequenceDiagram
@@ -124,8 +124,8 @@ sequenceDiagram
         App->>Crossmint: GET /orders/:id (client key, clientSecret)
         Crossmint-->>App: phase
     end
-    App->>Popup: Close once paid
-    App->>User: Payment received
+    App->>Popup: Close once paid or declined
+    App->>User: Payment received or failed
 ```
 
 The app is [`App.tsx`](App.tsx), the server is [`server.ts`](server.ts), and the Android module is [`modules/popup-tab`](modules/popup-tab). The app uses Crossmint's brand colors from one `colors` object in `App.tsx`: change them to match your app.
@@ -186,27 +186,31 @@ POST https://staging.crossmint.com/api/2022-06-09/orders
 
 ### 2. Open the checkout for that order
 
-The popup loads the same checkout page a WebView integration loads, with the same parameters:
+The popup loads Crossmint's hosted checkout page. It is made to be opened on its own, so it shows the token and the amount, and has its own margins:
 
 ```
-https://staging.crossmint.com/sdk/2024-03-05/embedded-checkout?orderId=…&clientSecret=…&apiKey=…&payment=…&appearance=…
+https://staging.crossmint.com/sdk/2024-03-05/hosted-checkout/<orderId>?clientSecret=…&apiKey=…&payment=…&appearance=…
 ```
+
+If you already open `embedded-checkout?orderId=…`, only the path changes: use `hosted-checkout/<orderId>` and keep the other parameters.
 
 | Parameter | Value |
 | --- | --- |
-| `orderId` | From the create-order response. |
+| `<orderId>` | From the create-order response. It goes in the path. |
 | `clientSecret` | From the create-order response. Lets the page read and pay this order. |
 | `apiKey` | Client API key. |
 | `payment` | JSON. Google Pay only: `{"crypto":{"enabled":false},"fiat":{"enabled":true,"allowedMethods":{"card":false,"applePay":false,"googlePay":true}},"receiptEmail":"…"}`. Card: the same with `"card":true` and `"googlePay":false`. The receipt email input is hidden, so the page takes the email from `receiptEmail`. |
-| `appearance` | JSON. The rules below. |
+| `appearance` | JSON. The settings below. |
 
-The `appearance` rules (`CHECKOUT_APPEARANCE` in `App.tsx`):
+The `appearance` settings (`CHECKOUT_APPEARANCE` in `App.tsx`):
 
-| Rule | Effect |
+| Setting | Effect |
 | --- | --- |
-| `DestinationInput: { display: "hidden" }` | Hides the wallet the order delivers to. |
-| `ReceiptEmailInput: { display: "hidden" }` | Hides the receipt email input. |
-| `GlobalMessage: { display: "visible" }` | Shows every payment error on the page. Without it, Google Pay and Apple Pay errors are not shown. |
+| `variables: { spacingUnit: "2.5px" }` | Less space between the rows. |
+| `rules: { DestinationInput: { display: "hidden" } }` | Hides the wallet the order delivers to. |
+| `rules: { ReceiptEmailInput: { display: "hidden" } }` | Hides the receipt email input. |
+
+The hosted page accepts only these two rules. It ignores the others, `GlobalMessage` included.
 
 ### 3. Control the popup on Android (native popup only)
 
@@ -214,7 +218,7 @@ The `appearance` rules (`CHECKOUT_APPEARANCE` in `App.tsx`):
 
 | Function | What it does |
 | --- | --- |
-| `open(url, heightRatio)` | Opens the URL in a [Partial Custom Tab](https://developer.chrome.com/docs/android/custom-tabs/guide-partial-custom-tabs), a standard feature since Chrome 107. Resolves when the tab closes. Chrome's minimum height is half the screen. It uses Chrome even when another browser is the default. |
+| `open(url, heightRatio)` | Opens the URL in a [Partial Custom Tab](https://developer.chrome.com/docs/android/custom-tabs/guide-partial-custom-tabs), a standard feature since Chrome 107. Resolves when the tab closes. Chrome's minimum height is half the screen, and the user can drag the tab up or down. It has no share button, because the URL is private to the order. It uses Chrome even when another browser is the default. |
 | `close()` | Closes the tab. |
 | `wait(ms)` | Waits between two checks of the order. React Native stops `setTimeout` on Android while the tab is in front. |
 
@@ -240,14 +244,14 @@ authorization: <clientSecret>
 | `payment.failureReason` | The payment was declined. Show `failureReason.message` to the buyer |
 | `quote.status: "expired"` or `"all-line-items-unavailable"` | Price expired, create a new order |
 
-The app closes the popup when the phase is `delivery` or `completed`, and then shows the result.
+The app closes the popup when the phase is `delivery` or `completed`, or when a Google Pay payment is declined, and then shows the result.
 
 With barebones, Android runs these checks only after the user closes the window.
 
 ## Known limits
 
 - **The user taps the G Pay button.** The Google Pay sheet opens from a tap on Crossmint's page, not by itself.
-- **The page has no side margins.** The checkout page is made to sit inside a WebView or iframe that adds its own padding, so in the popup the Google Pay button runs edge to edge.
+- **Google Pay errors don't show on the page.** The app reads the decline from the order and shows its message. With barebones on Android, the user sees it after closing the window.
 - **The browser on Android.** The native popup needs Chrome 107 or later for the half-screen size. Without Chrome, the default browser opens the page and may show it full screen. Barebones prefers the phone's default browser, which may not be Chrome.
 - **Expo Go on Android** can show its home screen after the popup closes. The app is still running behind it: open it from recent apps. A build of the app does not have this problem.
 - **Google Play policy:** check the Play payments policy before you ship a browser checkout in an Android app.
